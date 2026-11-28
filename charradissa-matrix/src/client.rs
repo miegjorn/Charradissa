@@ -9,6 +9,28 @@ pub const AGENT_LOCAL_PARTS: &[&str] = &[
     "guilhem", "gardian", "fondament", "farga", "amassada", "cor", "caissa", "charradissa", "nervi",
 ];
 
+/// Users who must not be listed in `m.room.power_levels` `users`: for a room of
+/// version 12 or later, the creator (the `m.room.create` event's sender) plus
+/// `content.additional_creators`. Returns an empty set for older rooms or when
+/// no create event is found.
+pub fn v12_creators(state: &serde_json::Value) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let Some(create) = state.as_array()
+        .and_then(|evs| evs.iter().find(|e| e["type"] == "m.room.create")) else { return out };
+    let version = create["content"]["room_version"].as_str().unwrap_or("1");
+    // Non-numeric (unstable) versions are treated as pre-v12.
+    if version.parse::<u32>().map(|v| v < 12).unwrap_or(true) {
+        return out;
+    }
+    if let Some(sender) = create["sender"].as_str() {
+        out.insert(sender.to_string());
+    }
+    if let Some(extra) = create["content"]["additional_creators"].as_array() {
+        out.extend(extra.iter().filter_map(|u| u.as_str().map(String::from)));
+    }
+    out
+}
+
 pub struct AppserviceClient {
     client: Client,
     homeserver: String,
@@ -84,16 +106,17 @@ impl AppserviceClient {
         owner_localpart: Option<&str>,
     ) -> Result<RoomId> {
         let url = format!("{}/_matrix/client/v3/createRoom", self.homeserver);
-        // Base: every component agent gets PL 50 (kick power).
+        // Base: every component agent gets PL 50 (kick power). None of these are
+        // creators of a room we create (no additional_creators are requested).
         let mut users: serde_json::Map<String, serde_json::Value> = AGENT_LOCAL_PARTS.iter()
             .map(|lp| (format!("@{}:{}", lp, self.server_name), serde_json::json!(50)))
             .collect();
         if let Some(owner) = owner_localpart {
             // The owning component agent is the room admin (PL 100).
             users.insert(format!("@{}:{}", owner, self.server_name), serde_json::json!(100));
-            // Guilhem (the appservice sender) is a moderator here, not the admin.
-            // The sender sets these levels as room creator at creation time.
-            users.insert(self.bot_user_id.clone(), serde_json::json!(50));
+            // The appservice sender is deliberately NOT listed: it is the room
+            // creator, and in room v12 creators have infinite power and must not
+            // appear in `users` (Synapse rejects the request with 400, #59).
         }
         let users: serde_json::Value = users.into();
         let body = serde_json::json!({
@@ -192,15 +215,39 @@ impl AppserviceClient {
             .map_err(|e| CharradissaError::Backend(e.to_string()))
     }
 
+    /// Read the full current state of a room (array of state events).
+    pub async fn get_room_state(&self, room_id: &RoomId) -> Result<serde_json::Value> {
+        let url = format!(
+            "{}/_matrix/client/v3/rooms/{}/state",
+            self.homeserver, pct(room_id.as_str())
+        );
+        let resp = self.client.get(&url)
+            .header("Authorization", self.auth_header())
+            .send().await
+            .map_err(|e| CharradissaError::Backend(e.to_string()))?;
+        resp.error_for_status()
+            .map_err(|e| CharradissaError::Backend(format!("get_room_state: {}", e)))?
+            .json().await
+            .map_err(|e| CharradissaError::Backend(e.to_string()))
+    }
+
     /// Grant kick power (PL 50) to all component agents in a room.
     /// Reads the current power_levels state first to avoid clobbering other settings.
+    ///
+    /// In room v12+ the creator and any `additional_creators` have infinite power
+    /// and must not appear in `content.users`, so they are skipped (#59).
     pub async fn grant_agent_kick_power(&self, room_id: &RoomId) -> Result<()> {
         let mut pl = self.get_power_levels(room_id).await?;
+        let state = self.get_room_state(room_id).await?;
+        let creators = v12_creators(&state);
         let users = pl["users"].as_object_mut()
             .ok_or_else(|| CharradissaError::Backend("power_levels has no users map".into()))?;
         let mut changed = false;
         for lp in AGENT_LOCAL_PARTS {
             let uid = format!("@{}:{}", lp, self.server_name);
+            if creators.contains(&uid) {
+                continue;
+            }
             let current = users.get(&uid).and_then(|v| v.as_i64()).unwrap_or(0);
             if current < 50 {
                 users.insert(uid, serde_json::json!(50));
@@ -221,7 +268,8 @@ impl AppserviceClient {
             .map_err(|e| CharradissaError::Backend(e.to_string()))?;
         if !resp.status().is_success() {
             let status = resp.status();
-            return Err(CharradissaError::Backend(format!("set_power_levels failed: {}", status)));
+            let detail = resp.text().await.unwrap_or_default();
+            return Err(CharradissaError::Backend(format!("set_power_levels failed: {} {}", status, detail)));
         }
         Ok(())
     }
@@ -733,7 +781,7 @@ mod tests {
     /// Charradissa #20: a component room must grant the owning agent PL 100 and
     /// the AS sender (@charradissa, the substrate bot) PL 50 at creation time.
     #[tokio::test]
-    async fn create_room_with_owner_grants_owner_100_and_sender_50() {
+    async fn create_room_with_owner_grants_owner_100_and_omits_creator() {
         use wiremock::{Mock, MockServer, ResponseTemplate};
         use wiremock::matchers::{method, path, body_partial_json};
 
@@ -744,8 +792,7 @@ mod tests {
             .and(body_partial_json(serde_json::json!({
                 "power_level_content_override": {
                     "users": {
-                        "@amassada:occitane.guilhem": 100,
-                        "@charradissa:occitane.guilhem": 50
+                        "@amassada:occitane.guilhem": 100
                     }
                 }
             })))
@@ -768,6 +815,92 @@ mod tests {
         let result = client.create_room_with_owner("amassada", "amassada agent", Some("amassada")).await;
         assert!(result.is_ok(), "create_room_with_owner should match the PL body: {:?}", result.err());
         assert_eq!(result.unwrap().as_str(), "!amassada:occitane.guilhem");
+    }
+
+    fn create_event(version: &str, sender: &str, additional: &[&str]) -> serde_json::Value {
+        serde_json::json!([
+            {"type": "m.room.member", "sender": sender, "content": {}},
+            {"type": "m.room.create", "sender": sender, "state_key": "",
+             "content": {"room_version": version, "additional_creators": additional}}
+        ])
+    }
+
+    #[test]
+    fn v12_creators_lists_sender_and_additional_creators() {
+        let c = v12_creators(&create_event("12", "@charradissa-relay:s", &["@guilhem:s"]));
+        assert!(c.contains("@charradissa-relay:s") && c.contains("@guilhem:s"));
+        assert_eq!(c.len(), 2);
+    }
+
+    #[test]
+    fn v12_creators_empty_for_older_rooms_and_missing_create() {
+        assert!(v12_creators(&create_event("10", "@a:s", &["@b:s"])).is_empty());
+        assert!(v12_creators(&create_event("org.matrix.msc", "@a:s", &[])).is_empty());
+        assert!(v12_creators(&serde_json::json!([])).is_empty());
+    }
+
+    /// #59: in a v12 room the DM partner is an additional creator and must not be
+    /// written into power_levels `users`; the other agents still get PL 50.
+    #[tokio::test]
+    async fn grant_kick_power_skips_v12_creators() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, Request};
+        use wiremock::matchers::{method, path};
+
+        let mock = MockServer::start().await;
+        let room = "%21dm%3Aoccitane.guilhem";
+        Mock::given(method("GET"))
+            .and(path(format!("/_matrix/client/v3/rooms/{room}/state/m.room.power_levels")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": {}})))
+            .mount(&mock).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/_matrix/client/v3/rooms/{room}/state")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                create_event("12", "@charradissa-relay:occitane.guilhem", &["@guilhem:occitane.guilhem"])))
+            .mount(&mock).await;
+        Mock::given(method("PUT"))
+            .and(path(format!("/_matrix/client/v3/rooms/{room}/state/m.room.power_levels")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&mock).await;
+
+        let client = AppserviceClient::new(
+            mock.uri(), "t".into(),
+            "@charradissa-relay:occitane.guilhem".into(), "occitane.guilhem".into());
+        client.grant_agent_kick_power(&RoomId::new("!dm:occitane.guilhem")).await.unwrap();
+
+        let reqs: Vec<Request> = mock.received_requests().await.unwrap();
+        let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&put.body).unwrap();
+        let users = body["users"].as_object().unwrap();
+        assert!(!users.contains_key("@guilhem:occitane.guilhem"), "additional creator must not be listed");
+        assert_eq!(users.get("@gardian:occitane.guilhem"), Some(&serde_json::json!(50)));
+    }
+
+    /// #59: a failed power-levels PUT surfaces Synapse's reason, not just the status.
+    #[tokio::test]
+    async fn grant_kick_power_error_includes_synapse_body() {
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use wiremock::matchers::{method, path};
+
+        let mock = MockServer::start().await;
+        let room = "%21dm%3Aoccitane.guilhem";
+        Mock::given(method("GET"))
+            .and(path(format!("/_matrix/client/v3/rooms/{room}/state/m.room.power_levels")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": {}})))
+            .mount(&mock).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/_matrix/client/v3/rooms/{room}/state")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .mount(&mock).await;
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(400).set_body_string(r#"{"errcode":"M_BAD_JSON","error":"nope"}"#))
+            .mount(&mock).await;
+
+        let client = AppserviceClient::new(
+            mock.uri(), "t".into(),
+            "@charradissa-relay:occitane.guilhem".into(), "occitane.guilhem".into());
+        let err = client.grant_agent_kick_power(&RoomId::new("!dm:occitane.guilhem")).await.unwrap_err();
+        assert!(err.to_string().contains("M_BAD_JSON"), "{err}");
     }
 
     /// Charradissa #22: a DM room is created with `is_direct: true` and invites
