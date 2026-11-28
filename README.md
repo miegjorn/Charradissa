@@ -160,15 +160,16 @@ Matrix Space: <org>
 
 At startup the daemon (`charradissa-daemon/src/main.rs`) provisions rooms idempotently, in order:
 
-1. **Project & component rooms** (`MatrixBackend::provision_project_rooms`): for each
-   configured project, create-or-join the project room and one room per component
-   agent discovered from Farga.
-   - **Component rooms grant the owning agent PL 100** at creation time
-     (`m.room.power_levels`), while Guilhem — the appservice sender, `@charradissa`,
-     displayed as "Guilhem" — is set to PL 50 (moderator). Every component agent also
-     gets PL 50 (kick power) in every room. This is applied in
-     `AppserviceClient::create_room_with_owner`, so the *8th and later* component
-     rooms are correctly configured at creation, not just retroactively.
+1. **Project & component rooms — no longer provisioned at startup.** The daemon does
+   not call `MatrixBackend::provision_project_rooms` (the method and its tests remain,
+   unused). Guilhem and the 8 component agents run their own independent Matrix
+   sessions and own their rooms, so Charradissa creates **0** component rooms by design.
+   A count of 0 is the intended state, not a regression (#40); older Farga signals
+   reporting 7 predate this change. Charradissa only relays for `agents.project` rooms
+   configured explicitly.
+   - When `provision_project_rooms` is used, component rooms grant the owning agent
+     PL 100 at creation (`AppserviceClient::create_room_with_owner`) and Guilhem (the
+     appservice sender) PL 50.
    - The component named `charradissa` maps to the agent localpart `charradissa-agent`
      (the bare `charradissa` localpart is the appservice sender).
 
