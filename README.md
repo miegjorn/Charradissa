@@ -372,6 +372,21 @@ model      = "claude-opus-4-5"
 system     = "You are a helpful assistant embedded in Matrix."
 ```
 
+### Provisioning config
+
+```toml
+[provisioning]
+projects     = ["occitan"]                 # default
+fondament_url = "http://fondament:7800"    # optional
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `projects` | `["occitan"]` | Project IDs intended for startup provisioning. Parsed and defaulted, but the daemon does not currently read it (project/component room provisioning is no longer run at startup; see [Startup provisioning](#startup-provisioning--power-levels)) |
+| `fondament_url` | unset | Optional Fondament URL override. Resolution order: this key, then the `FONDAMENT_URL` env var, then `http://fondament:7800`. It only feeds `RoomProvisioningParams`, which is currently unused |
+
+The whole `[provisioning]` table is optional; omitting it uses the defaults above.
+
 ---
 
 ## Environment Variables
@@ -390,6 +405,12 @@ system     = "You are a helpful assistant embedded in Matrix."
 | `ANTHROPIC_API_KEY` | — | API key for the Anthropic Claude API; required by any agent tier that makes LLM calls directly (concierge convergence sweep, Responder-backed component agents) |
 | `AMASSADA_URL` | `http://amassada:7700` | Base URL of the Amassada service; used as the default origin for project-agent endpoints when no explicit `endpoint` is set in `[[agents.project]]` |
 | `CHARRADISSA_DM_REGISTRY` | `charradissa-dm-registry.json` | Path to the DM room registry JSON read by the `matrix_get_dm` MCP tool (see [Matrix MCP Tool Server](#matrix-mcp-tool-server)). Provisioned by Charradissa#22; a missing file degrades to an empty registry |
+| `XAI_API_KEY` | — | Optional. API key for Grok (`grok-*`) models; Grok-backed agents are unavailable when unset |
+| `DISPATCHER_URL` | `http://dispatcher.agents.svc.cluster.local:9090/mcp` | Dispatcher MCP endpoint for tool calls. Optional; currently only feeds `RoomProvisioningParams`, which is unused |
+| `FONDAMENT_URL` | `http://fondament:7800` | Fondament base URL. Optional fallback used when `[provisioning] fondament_url` is not set; currently only feeds `RoomProvisioningParams` |
+| `KROKI_URL` | — | Optional. Kroki server URL. When set, ` ```mermaid ` blocks in incoming messages are rendered to SVG and posted back; when unset, Mermaid blocks reach agents as plain text |
+| `APPROVAL_ROOM_ID` | — | Matrix room ID where approval requests are posted. Optional: when unset the daemon logs a warning and the Nervi approval relay does not start |
+| `NATS_URL` | `nats://nervi-nats.occitan-system.svc.cluster.local:4222` | NATS server for the approval relay's durable consumers. Only read when `APPROVAL_ROOM_ID` is set |
 | `RUST_LOG` | — | Log filter (e.g. `charradissa=debug,info`) via `tracing-subscriber` |
 
 ---
