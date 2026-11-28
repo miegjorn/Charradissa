@@ -133,17 +133,17 @@ impl MatrixBackend {
             match self.client.create_or_join_aliased_room(component, &format!("{} agent", component), Some(owner_localpart)).await {
                 Ok(room_id) => {
                     tracing::info!("component room #{}: {} ready", component, room_id.as_str());
-                    let responder = Arc::new(Responder::with_config(
-                        params.anthropic_api_key.clone(),
-                        params.xai_api_key.clone(),
-                        "claude-sonnet-4-6".into(),
-                        server_name.clone(),
-                        params.farga_url.clone(),
-                        params.dispatcher_url.clone(),
-                        params.amassada_url.clone(),
+                    let responder = Arc::new(Responder::with_config(charradissa_core::responder::ResponderConfig {
+                        anthropic_api_key: params.anthropic_api_key.clone(),
+                        xai_api_key: params.xai_api_key.clone(),
+                        model: "claude-sonnet-4-6".into(),
+                        server_name: server_name.clone(),
+                        farga_url: params.farga_url.clone(),
+                        dispatcher_url: params.dispatcher_url.clone(),
+                        amassada_url: params.amassada_url.clone(),
                         system_prompt,
-                        false,
-                    ));
+                        is_org_agent: false,
+                    }));
                     map.insert(room_id, (owner_localpart.to_string(), responder));
                 }
                 Err(e) => {

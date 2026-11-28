@@ -4,7 +4,7 @@ use chrono::Utc;
 use tokio::time::interval;
 use crate::backend::ChatBackend;
 use crate::farga::{FargaWriter, Signal};
-use crate::types::{ChatEvent, ProjectId, RoomId, UserId};
+use crate::types::{ChatEvent, ProjectId, RoomId};
 
 pub fn extract_signals(events: &[ChatEvent]) -> Vec<Signal> {
     let signal_keywords = ["decision:", "decided:", "blocker:", "blocked:", "artifact:", "pattern:"];
@@ -39,10 +39,8 @@ pub struct ConciergeAgent {
     backend: Arc<dyn ChatBackend>,
     farga: Arc<dyn FargaWriter>,
     projects: Vec<ProjectId>,
-    project_agent_ids: std::collections::HashMap<ProjectId, UserId>,
     archival_interval_hours: u64,
     convergence_interval_hours: u64,
-    daily_token_budget: u32,
 }
 
 impl ConciergeAgent {
@@ -50,15 +48,10 @@ impl ConciergeAgent {
         backend: Arc<dyn ChatBackend>,
         farga: Arc<dyn FargaWriter>,
         projects: Vec<ProjectId>,
-        project_agent_ids: std::collections::HashMap<ProjectId, UserId>,
         archival_interval_hours: u64,
         convergence_interval_hours: u64,
-        daily_token_budget: u32,
     ) -> Self {
-        Self {
-            backend, farga, projects, project_agent_ids,
-            archival_interval_hours, convergence_interval_hours, daily_token_budget,
-        }
+        Self { backend, farga, projects, archival_interval_hours, convergence_interval_hours }
     }
 
     pub async fn run_archival_loop(&self) {

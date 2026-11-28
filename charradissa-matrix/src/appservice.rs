@@ -513,11 +513,11 @@ mod tests {
         // Verify the HashMap key type is room_id string — routing contract test.
         let room_id = "!amassada:occitane.guilhem";
         let mut map: HashMap<String, Arc<Responder>> = HashMap::new();
-        let r = Arc::new(Responder::with_config(
-            "k".into(), None, "m".into(), "s".into(),
-            "http://f".into(), "http://d".into(), "http://a".into(),
-            "amassada context".into(), false,
-        ));
+        let r = Arc::new(Responder::with_config(charradissa_core::responder::ResponderConfig {
+            anthropic_api_key: "k".into(), xai_api_key: None, model: "m".into(), server_name: "s".into(),
+            farga_url: "http://f".into(), dispatcher_url: "http://d".into(), amassada_url: "http://a".into(),
+            system_prompt: "amassada context".into(), is_org_agent: false,
+        }));
         map.insert(room_id.to_string(), r.clone());
         assert!(map.contains_key(room_id));
         assert!(!map.contains_key("!other:occitane.guilhem"));
@@ -549,7 +549,7 @@ mod tests {
         let cfg_b = routes.get("!proj-b:occitane.guilhem").unwrap();
         assert_eq!(cfg_b.project_id, "alpha");
         // unregistered room → not in map
-        assert!(routes.get("!org-general:occitane.guilhem").is_none());
+        assert!(!routes.contains_key("!org-general:occitane.guilhem"));
     }
 
     #[test]
