@@ -371,6 +371,21 @@ model      = "claude-opus-4-5"
 system     = "You are a helpful assistant embedded in Matrix."
 ```
 
+### Provisioning config
+
+```toml
+[provisioning]
+projects     = ["occitan"]                 # default
+fondament_url = "http://fondament:7800"    # optional
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `projects` | `["occitan"]` | Project IDs intended for startup provisioning. Parsed and defaulted, but the daemon does not currently read it (project/component room provisioning is no longer run at startup; see [Startup provisioning](#startup-provisioning--power-levels)) |
+| `fondament_url` | unset | Optional Fondament URL override. Resolution order: this key, then the `FONDAMENT_URL` env var, then `http://fondament:7800`. It only feeds `RoomProvisioningParams`, which is currently unused |
+
+The whole `[provisioning]` table is optional; omitting it uses the defaults above.
+
 ---
 
 ## Environment Variables
