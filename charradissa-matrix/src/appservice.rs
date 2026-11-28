@@ -427,6 +427,34 @@ async fn call_project_agent(
 mod tests {
     use super::*;
 
+    fn raw_event(ty: &str, content: serde_json::Value) -> Value {
+        serde_json::json!({
+            "event_id": "$e", "room_id": "!r:occitane.guilhem",
+            "sender": "@u:occitane.guilhem", "type": ty, "content": content
+        })
+    }
+
+    #[test]
+    fn parse_keeps_text_message_body() {
+        let ev = parse_matrix_event(&raw_event("m.room.message", serde_json::json!({"msgtype":"m.text","body":"hi"}))).unwrap();
+        assert_eq!(ev.content, "hi");
+    }
+
+    #[test]
+    fn parse_drops_non_message_events() {
+        // reactions, redactions, state events, and undecryptable m.room.encrypted
+        // carry no content.body; they must not become empty-bodied Messages (#37).
+        for ty in ["m.reaction", "m.room.redaction", "m.room.name", "m.room.encrypted", "m.room.member"] {
+            assert!(parse_matrix_event(&raw_event(ty, serde_json::json!({}))).is_none(), "{ty}");
+        }
+    }
+
+    #[test]
+    fn parse_drops_message_without_body() {
+        assert!(parse_matrix_event(&raw_event("m.room.message", serde_json::json!({"msgtype":"m.text"}))).is_none());
+        assert!(parse_matrix_event(&raw_event("m.room.message", serde_json::json!({"msgtype":"m.text","body":""}))).is_none());
+    }
+
     #[test]
     fn rejects_wrong_hs_token() {
         assert!(token_ok(Some("good"), "good")); // correct token accepted
@@ -600,7 +628,20 @@ pub fn parse_matrix_event(event: &Value) -> Option<ChatEvent> {
     let event_id = event["event_id"].as_str()?.to_string();
     let room_id = RoomId::new(event["room_id"].as_str()?);
     let sender = UserId::new(event["sender"].as_str()?);
-    let content_body = event["content"]["body"].as_str().unwrap_or("").to_string();
+    // Appservice transactions carry every event in a room (reactions, redactions,
+    // state events, undecryptable m.room.encrypted...). Only m.room.message with a
+    // real body is a chat message; anything else must not be relayed as an
+    // empty-bodied Message (#37).
+    if event["type"].as_str() != Some("m.room.message") {
+        return None;
+    }
+    let content_body = match event["content"]["body"].as_str() {
+        Some(b) if !b.is_empty() => b.to_string(),
+        _ => {
+            tracing::debug!(%event_id, "dropping m.room.message without a body");
+            return None;
+        }
+    };
 
     let kind = if content_body.starts_with('/') {
         let parts: Vec<&str> = content_body.splitn(2, ' ').collect();
