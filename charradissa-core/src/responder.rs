@@ -54,12 +54,41 @@ pub struct Responder {
     is_org_agent: bool,
 }
 
+/// Construction parameters for [`Responder::with_config`].
+pub struct ResponderConfig {
+    pub anthropic_api_key: String,
+    pub xai_api_key: Option<String>,
+    pub model: String,
+    pub server_name: String,
+    pub farga_url: String,
+    pub dispatcher_url: String,
+    pub amassada_url: String,
+    /// System prompt injected into every Claude call.
+    pub system_prompt: String,
+    /// Org agents (Guilhem) get the full tool set; component agents only the Farga tools.
+    pub is_org_agent: bool,
+}
+
 impl Responder {
     pub fn new(api_key: String, model: String, server_name: String, farga_url: String, dispatcher_url: String, amassada_url: String) -> Self {
-        Self::with_config(api_key, None, model, server_name, farga_url, dispatcher_url, amassada_url, GUILHEM_SYSTEM.to_string(), true)
+        Self::with_config(ResponderConfig {
+            anthropic_api_key: api_key,
+            xai_api_key: None,
+            model,
+            server_name,
+            farga_url,
+            dispatcher_url,
+            amassada_url,
+            system_prompt: GUILHEM_SYSTEM.to_string(),
+            is_org_agent: true,
+        })
     }
 
-    pub fn with_config(anthropic_api_key: String, xai_api_key: Option<String>, model: String, server_name: String, farga_url: String, dispatcher_url: String, amassada_url: String, system_prompt: String, is_org_agent: bool) -> Self {
+    pub fn with_config(cfg: ResponderConfig) -> Self {
+        let ResponderConfig {
+            anthropic_api_key, xai_api_key, model, server_name, farga_url,
+            dispatcher_url, amassada_url, system_prompt, is_org_agent,
+        } = cfg;
         Self {
             client: reqwest::Client::new(),
             anthropic_api_key,
@@ -631,11 +660,13 @@ mod tests {
 
     #[test]
     fn component_tool_set_has_only_farga_tools() {
-        let r = Responder::with_config(
-            "k".into(), None, "claude-sonnet-4-6".into(), "occitane.guilhem".into(),
-            "http://farga:7500/".into(), "http://dispatcher:9090/mcp".into(),
-            "http://amassada:7700".into(), "You are the amassada agent.".into(), false,
-        );
+        let r = Responder::with_config(ResponderConfig {
+            anthropic_api_key: "k".into(), xai_api_key: None,
+            model: "claude-sonnet-4-6".into(), server_name: "occitane.guilhem".into(),
+            farga_url: "http://farga:7500/".into(), dispatcher_url: "http://dispatcher:9090/mcp".into(),
+            amassada_url: "http://amassada:7700".into(),
+            system_prompt: "You are the amassada agent.".into(), is_org_agent: false,
+        });
         let names: Vec<String> = r.tools()
             .as_array()
             .unwrap()

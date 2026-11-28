@@ -27,18 +27,25 @@ pub struct ProjectAgent {
     farga_writer: Option<Arc<dyn FargaWriter>>,
 }
 
+/// Construction parameters for [`ProjectAgent::new`].
+pub struct ProjectAgentParams {
+    pub project: ProjectId,
+    pub user_id: UserId,
+    pub main_room: RoomId,
+    pub space: SpaceId,
+    pub backend: Arc<dyn ChatBackend>,
+    pub task_manager: Arc<dyn TaskManager>,
+    pub approval_queue: Arc<tokio::sync::Mutex<ApprovalQueue>>,
+    pub farga_writer: Option<Arc<dyn FargaWriter>>,
+}
+
 impl ProjectAgent {
-    pub fn new(
-        project: ProjectId,
-        user_id: UserId,
-        main_room: RoomId,
-        space: SpaceId,
-        backend: Arc<dyn ChatBackend>,
-        task_manager: Arc<dyn TaskManager>,
-        approval_queue: Arc<tokio::sync::Mutex<ApprovalQueue>>,
-        farga_writer: Option<Arc<dyn FargaWriter>>,
-    ) -> Self {
-        Self { project, user_id, main_room, space, backend, task_manager, approval_queue, farga_writer }
+    pub fn new(p: ProjectAgentParams) -> Self {
+        Self {
+            project: p.project, user_id: p.user_id, main_room: p.main_room, space: p.space,
+            backend: p.backend, task_manager: p.task_manager,
+            approval_queue: p.approval_queue, farga_writer: p.farga_writer,
+        }
     }
 
     pub async fn handle_event(&self, event: &ChatEvent) -> crate::error::Result<()> {

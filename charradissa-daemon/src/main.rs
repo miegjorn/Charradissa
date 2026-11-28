@@ -59,8 +59,7 @@ async fn main() -> anyhow::Result<()> {
         Arc::clone(&backend) as Arc<dyn charradissa_core::backend::ChatBackend>,
         Arc::new(HttpFargaWriter::new(farga_base_url.clone())),
         vec![],
-        HashMap::new(),
-        24, 6, 50_000,
+        24, 6,
     );
 
     let concierge = Arc::new(concierge);

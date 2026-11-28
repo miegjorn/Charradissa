@@ -1,12 +1,16 @@
 use std::collections::HashMap;
 use charradissa_core::types::{ProjectId, UserId};
 
+// Scaffolding: main.rs constructs an empty registry that is populated in future
+// work; nothing reads it yet.
+#[allow(dead_code)]
 pub struct AgentRegistry {
     project_agents: HashMap<ProjectId, UserId>,
     org_agent: Option<UserId>,
     concierge: Option<UserId>,
 }
 
+#[allow(dead_code)]
 impl AgentRegistry {
     pub fn new() -> Self {
         Self { project_agents: HashMap::new(), org_agent: None, concierge: None }

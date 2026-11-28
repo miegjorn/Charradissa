@@ -75,7 +75,7 @@ The heart of the system. Backend-agnostic. Contains:
 - **`agents`** — Three agent tier structs: `OrgAgent`, `ProjectAgent`, `Specialist`.
 - **`error`** — `CharradissaError` enum (`Backend`, `ApprovalTimeout`, `ApprovalRejected`, `Tool`, `Dispatch`, `Config`, `Io`).
 
-Dependencies: `amassada-core` (path dep), `tokio`, `serde`/`serde_json`, `toml`, `async-trait`, `reqwest`, `chrono`, `uuid`, `thiserror`, `anyhow`, `futures`, `tokio-stream`, `tracing`.
+Dependencies: `amassada-core` (path dep), `tokio`, `serde`/`serde_json`, `toml`, `async-trait`, `reqwest`, `chrono`, `uuid`, `thiserror`, `anyhow`, `futures`, `tracing`.
 
 ### `charradissa-matrix`
 
@@ -216,7 +216,7 @@ if signals non-empty:
     send_dm(target_project_agent_user_id, whisper)
 ```
 
-The `daily_token_budget` caps total LLM token consumption before any job fires.
+The `daily_token_budget` config key is parsed but not currently enforced: the concierge no longer carries a budget field (removed in #54).
 
 ### Farga Integration
 
@@ -326,7 +326,7 @@ type = "matrix"   # Currently only "matrix" is implemented; "irc" is planned
 [concierge]
 archival_interval_hours   = 24     # How often the archival loop runs (default: 24)
 convergence_interval_hours = 6     # How often the cross-project convergence sweep runs (default: 6)
-daily_token_budget         = 50000 # Hard cap on LLM tokens per day across all concierge jobs (default: 50_000)
+daily_token_budget         = 50000 # Parsed but not currently enforced (default: 50_000)
 
 [approval]
 timeout_minutes = 60   # Auto-reject pending approvals after this many minutes (default: 60)
