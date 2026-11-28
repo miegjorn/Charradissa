@@ -1,7 +1,5 @@
 use std::sync::Arc;
-use amassada_core::canvas::Canvas;
 use amassada_core::canvas_library;
-use amassada_core::error::AmassadaError;
 use amassada_core::mission::engine::MissionEngine;
 use amassada_core::mission::evaluator::ClaudeEvaluator;
 use amassada_core::mission::meta::ClaudeMetaModerator;

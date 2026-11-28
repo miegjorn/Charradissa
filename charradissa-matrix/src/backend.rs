@@ -303,7 +303,7 @@ impl ChatBackend for MatrixBackend {
         self.client.kick_user(room, user, reason).await
     }
 
-    async fn register_agent(&self, address: &CompositionAddress) -> Result<UserId> {
+    async fn register_agent(&self, _address: &CompositionAddress) -> Result<UserId> {
         let local_part = format!("charradissa-{}", uuid::Uuid::new_v4());
         self.client.register_agent(&local_part).await
     }

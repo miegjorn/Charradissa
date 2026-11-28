@@ -1,6 +1,5 @@
 // placeholder — filled in Task 4
 use std::collections::HashMap;
-use std::path::PathBuf;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 use crate::error::{CharradissaError, Result};

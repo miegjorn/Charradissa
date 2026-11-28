@@ -103,7 +103,7 @@ async fn main() -> anyhow::Result<()> {
         .or_else(|| std::env::var("FONDAMENT_URL").ok())
         .unwrap_or_else(|| "http://fondament:7800".into());
 
-    let provisioning_params = RoomProvisioningParams {
+    let _provisioning_params = RoomProvisioningParams {
         farga_url: farga_base_url.clone(),
         fondament_url,
         anthropic_api_key: anthropic_api_key.clone(),

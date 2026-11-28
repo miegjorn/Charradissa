@@ -6,7 +6,6 @@
 //!   observe <room_id>    Poll the queue for changes in a room every 5s.
 
 use charradissa_core::approval::{ApprovalStatus, PersistentApprovalQueue};
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 fn farga_url() -> String {

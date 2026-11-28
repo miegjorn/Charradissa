@@ -423,6 +423,45 @@ async fn call_project_agent(
     Err(last_err)
 }
 
+pub fn parse_matrix_event(event: &Value) -> Option<ChatEvent> {
+    let event_id = event["event_id"].as_str()?.to_string();
+    let room_id = RoomId::new(event["room_id"].as_str()?);
+    let sender = UserId::new(event["sender"].as_str()?);
+    // Appservice transactions carry every event in a room (reactions, redactions,
+    // state events, undecryptable m.room.encrypted...). Only m.room.message with a
+    // real body is a chat message; anything else must not be relayed as an
+    // empty-bodied Message (#37).
+    if event["type"].as_str() != Some("m.room.message") {
+        return None;
+    }
+    let content_body = match event["content"]["body"].as_str() {
+        Some(b) if !b.is_empty() => b.to_string(),
+        _ => {
+            tracing::debug!(%event_id, "dropping m.room.message without a body");
+            return None;
+        }
+    };
+
+    let kind = if content_body.starts_with('/') {
+        let parts: Vec<&str> = content_body.splitn(2, ' ').collect();
+        ChatEventKind::SlashCommand {
+            command: parts[0][1..].to_string(),
+            args: parts.get(1).copied().unwrap_or("").to_string(),
+        }
+    } else {
+        ChatEventKind::Message
+    };
+
+    Some(ChatEvent {
+        event_id,
+        room_id,
+        sender,
+        content: content_body,
+        timestamp: Utc::now(),
+        kind,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,43 +661,4 @@ mod tests {
             "the raw Matrix room id must not leak into the session path"
         );
     }
-}
-
-pub fn parse_matrix_event(event: &Value) -> Option<ChatEvent> {
-    let event_id = event["event_id"].as_str()?.to_string();
-    let room_id = RoomId::new(event["room_id"].as_str()?);
-    let sender = UserId::new(event["sender"].as_str()?);
-    // Appservice transactions carry every event in a room (reactions, redactions,
-    // state events, undecryptable m.room.encrypted...). Only m.room.message with a
-    // real body is a chat message; anything else must not be relayed as an
-    // empty-bodied Message (#37).
-    if event["type"].as_str() != Some("m.room.message") {
-        return None;
-    }
-    let content_body = match event["content"]["body"].as_str() {
-        Some(b) if !b.is_empty() => b.to_string(),
-        _ => {
-            tracing::debug!(%event_id, "dropping m.room.message without a body");
-            return None;
-        }
-    };
-
-    let kind = if content_body.starts_with('/') {
-        let parts: Vec<&str> = content_body.splitn(2, ' ').collect();
-        ChatEventKind::SlashCommand {
-            command: parts[0][1..].to_string(),
-            args: parts.get(1).copied().unwrap_or("").to_string(),
-        }
-    } else {
-        ChatEventKind::Message
-    };
-
-    Some(ChatEvent {
-        event_id,
-        room_id,
-        sender,
-        content: content_body,
-        timestamp: Utc::now(),
-        kind,
-    })
 }

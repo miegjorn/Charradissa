@@ -1,5 +1,4 @@
 // CharradissaTransport object-safety and trait-impl check
-use charradissa_core::transport::CharradissaTransport;
 use amassada_core::transport::Transport;
 
 fn _assert_amassada_transport(_: &dyn Transport) {}
