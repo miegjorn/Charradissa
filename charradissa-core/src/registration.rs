@@ -5,14 +5,20 @@
 //! This module is the single source of truth for that file's contents;
 //! `charradissa-daemon --generate-registration` prints it to stdout.
 //!
-//! The user namespace covers three kinds of identity:
-//!   1. the daemon's own sender (`@charradissa`);
-//!   2. specialist virtual users (`@charradissa-<project>`);
-//!   3. the eight component agents, each of which responds as its own Matrix
-//!      identity rather than as `@charradissa`.
+//! The user namespace covers:
+//!   1. the daemon's own sender (`@<sender_localpart>`, `charradissa-relay` in
+//!      production);
+//!   2. specialist virtual users (`@<sender_localpart>-<project>`);
+//!   3. optionally, component agents passed as `component_localparts`. The daemon
+//!      passes none: guilhem and the component agents are independently
+//!      registered Matrix users, and claiming them here would make Synapse reject
+//!      their own registration with `M_EXCLUSIVE`.
 
-/// The eight Occitan-stack component agents. Each needs its own exclusive entry
-/// in the appservice user namespace so it can speak as itself in its room.
+/// The eight Occitan-stack component agents (guilhem and seven others). They are
+/// now independently registered Matrix users, NOT part of the appservice
+/// namespace (the daemon passes an empty `component_localparts`). The list is
+/// used for DM provisioning; it is only registered exclusively if a caller
+/// passes it as `RegistrationParams::component_localparts`.
 pub const COMPONENT_AGENT_LOCALPARTS: [&str; 8] = [
     "guilhem",
     "gardian",

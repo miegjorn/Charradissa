@@ -302,7 +302,7 @@ fn sender_from_agent_url(url: &str) -> Option<String> {
 /// (i.e. any @*:server user in the same server namespace as self_user_id).
 /// These are our own echoes and must not trigger a new agent call.
 fn is_appservice_sender(sender: &str, self_user_id: &str) -> bool {
-    // self_user_id is e.g. "@charradissa:occitane.guilhem"
+    // self_user_id is e.g. "@charradissa-relay:occitane.guilhem"
     // Extract the server part: "occitane.guilhem"
     let Some(self_server) = self_user_id.split(':').nth(1) else { return false };
     // Virtual users managed by this appservice are AGENT_LOCAL_PARTS@server
