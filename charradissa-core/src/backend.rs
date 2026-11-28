@@ -23,7 +23,7 @@ pub trait ChatBackend: Send + Sync {
     async fn deregister_agent(&self, user: &UserId) -> Result<()>;
     async fn room_history(&self, room: &RoomId, since: DateTime<Utc>) -> Result<Vec<ChatEvent>>;
     async fn delete_room(&self, room: &RoomId) -> Result<()>;
-    async fn join_room(&self, room: &RoomId) -> Result<()> { Ok(()) }
+    async fn join_room(&self, _room: &RoomId) -> Result<()> { Ok(()) }
     async fn joined_rooms(&self) -> Result<Vec<RoomId>> { Ok(vec![]) }
     /// Send a typing indicator for the bot user in `room`.
     /// `typing: true` = start indicator (auto-clears after `timeout_ms`).
