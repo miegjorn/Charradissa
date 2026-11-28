@@ -168,8 +168,8 @@ At startup the daemon (`charradissa-daemon/src/main.rs`) provisions rooms idempo
    reporting 7 predate this change. Charradissa only relays for `agents.project` rooms
    configured explicitly.
    - When `provision_project_rooms` is used, component rooms grant the owning agent
-     PL 100 at creation (`AppserviceClient::create_room_with_owner`) and the appservice sender
-     (`@charradissa-relay`) PL 50.
+     PL 100 at creation (`AppserviceClient::create_room_with_owner`). The appservice sender is
+     the room creator and is not listed in `power_levels` (room v12 forbids listing creators).
    - The component named `charradissa` maps to the agent localpart `charradissa-agent`
      (the bare `charradissa` localpart is the appservice sender).
 
