@@ -168,18 +168,21 @@ At startup the daemon (`charradissa-daemon/src/main.rs`) provisions rooms idempo
    reporting 7 predate this change. Charradissa only relays for `agents.project` rooms
    configured explicitly.
    - When `provision_project_rooms` is used, component rooms grant the owning agent
-     PL 100 at creation (`AppserviceClient::create_room_with_owner`) and Guilhem (the
-     appservice sender) PL 50.
+     PL 100 at creation (`AppserviceClient::create_room_with_owner`) and the appservice sender
+     (`@charradissa-relay`) PL 50.
    - The component named `charradissa` maps to the agent localpart `charradissa-agent`
      (the bare `charradissa` localpart is the appservice sender).
 
 2. **DM fabric** (`MatrixBackend::provision_dm_rooms`): ensure a direct room exists
-   between Guilhem (the appservice sender) and each of the seven component agents.
+   between the appservice sender (`@charradissa-relay`, display name "Charradissa") and
+   each of the eight localparts in `COMPONENT_AGENT_LOCALPARTS` (including `guilhem`).
    Each DM is created with `is_direct: true` and recorded in the sender's `m.direct`
    account_data, which is the **idempotency source of truth** — partners already
    recorded there are reused, never re-created. Room IDs are also written to Farga
-   (project `occitan`) as an observability signal. There is no separate `@guilhem`
-   Matrix user; on the wire Guilhem *is* the appservice sender.
+   (project `occitan`) as an observability signal. Guilhem is **not**
+   the appservice sender: since the independent-agent refactor (commit `b8e7f909`,
+   then the per-agent Matrix independence work) Guilhem is its own real Matrix user
+   `@guilhem`, and the sender is the substrate bot `@charradissa-relay`.
 
 3. **Kick power** (`MatrixBackend::provision_agent_kick_power`): grant PL 50 to every
    component agent in every room the daemon is currently in (covers pre-existing
@@ -438,27 +441,13 @@ id: charradissa
 url: http://charradissa:8448
 as_token: <MATRIX_AS_TOKEN>
 hs_token: <MATRIX_HS_TOKEN>
-sender_localpart: charradissa
+sender_localpart: charradissa-relay
 namespaces:
   users:
     - exclusive: true
-      regex: '@charradissa:occitane\.guilhem'
+      regex: '@charradissa-relay:occitane\.guilhem'
     - exclusive: true
-      regex: '@charradissa-.*'
-    - exclusive: true
-      regex: '@gardian:occitane\.guilhem'
-    - exclusive: true
-      regex: '@fondament:occitane\.guilhem'
-    - exclusive: true
-      regex: '@farga:occitane\.guilhem'
-    - exclusive: true
-      regex: '@amassada:occitane\.guilhem'
-    - exclusive: true
-      regex: '@cor:occitane\.guilhem'
-    - exclusive: true
-      regex: '@caissa:occitane\.guilhem'
-    - exclusive: true
-      regex: '@charradissa-agent:occitane\.guilhem'
+      regex: '@charradissa-relay-.*'
   rooms: []
   aliases: []
 ```
@@ -468,11 +457,12 @@ namespaces:
   (default `http://charradissa:<CHARRADISSA_LISTEN_PORT>`), and the server name in
   the regexes from `org.server_name` in the TOML config.
 - `hs_token` is sent by the homeserver in the `Authorization` header on incoming requests; the daemon validates it via `AppserviceState.hs_token`.
-- The `@charradissa-.*` namespace covers all specialist virtual users.
-- The seven component agents (`@gardian`, `@fondament`, `@farga`, `@amassada`,
-  `@cor`, `@caissa`, `@charradissa-agent`) each get an exclusive entry so they can
-  respond as their own Matrix identity rather than as `@charradissa`. The set is
-  defined by `COMPONENT_AGENT_LOCALPARTS` in `charradissa-core/src/registration.rs`.
+- The `@charradissa-relay-.*` namespace covers all specialist virtual users.
+- Guilhem and the eight component agents are **not** in the appservice namespace.
+  They are independently registered Matrix users running their own sync loops, and
+  claiming their usernames exclusively would make Synapse reject their registration
+  with `M_EXCLUSIVE`. The daemon passes an empty `component_localparts`; the
+  registration only owns the sender identity and the specialist virtual users.
 - Persistent agents (`@org.*`, `@project.*`, `@concierge`) may require additional namespace entries or separate appservice registrations.
 
 > **Deploying a namespace change:** Synapse reads this file once at startup from
@@ -557,7 +547,7 @@ actions and inbound replies speak as one Matrix identity.
 ### DM registry (`matrix_get_dm`)
 
 `matrix_get_dm` reads a JSON object mapping each component agent's localpart to its DM room ID with
-`@guilhem`, from the path in `CHARRADISSA_DM_REGISTRY` (default `charradissa-dm-registry.json`):
+the appservice sender (`@charradissa-relay`), from the path in `CHARRADISSA_DM_REGISTRY` (default `charradissa-dm-registry.json`):
 
 ```json
 {
