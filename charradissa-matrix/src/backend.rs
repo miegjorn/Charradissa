@@ -170,12 +170,13 @@ impl MatrixBackend {
         Ok(map)
     }
 
-    /// Ensure a DM room exists between Guilhem (the appservice sender,
-    /// `@charradissa`, display name "Guilhem") and each component agent.
+    /// Ensure a DM room exists between the appservice sender
+    /// (`@charradissa-relay`, display name "Charradissa") and each localpart in
+    /// `COMPONENT_AGENT_LOCALPARTS`.
     ///
-    /// Charradissa #22. There is no separate `@guilhem` Matrix user — the
-    /// appservice sender *is* Guilhem on the wire — so the DMs are owned by, and
-    /// the `m.direct` tag is written for, the sender. Idempotent: the existing
+    /// Charradissa #22. Guilhem is its own independent Matrix user, not the
+    /// appservice sender; the DMs are owned by, and the `m.direct` tag is
+    /// written for, the sender. Idempotent: the existing
     /// `m.direct` account_data is the source of truth; partners already recorded
     /// there are reused and never re-created. Returns the partner → room_id map.
     pub async fn provision_dm_rooms(&self, farga_url: &str) -> Result<HashMap<String, String>> {
@@ -257,8 +258,9 @@ impl MatrixBackend {
 /// Map a project component name to the component agent's Matrix localpart.
 ///
 /// Identical for every component except `charradissa`, whose agent identity is
-/// `charradissa-agent` (the bare `charradissa` localpart is the appservice
-/// sender). Keeps the PL-100 owner grant aligned with [`AGENT_LOCAL_PARTS`].
+/// `charradissa-agent` (the bare `charradissa` localpart is the independent
+/// charradissa component agent's own identity, not the appservice sender,
+/// which is `charradissa-relay`). Keeps the PL-100 owner grant aligned with [`AGENT_LOCAL_PARTS`].
 fn agent_localpart_for_component(component: &str) -> &str {
     match component {
         "charradissa" => "charradissa-agent",
@@ -372,7 +374,7 @@ mod tests {
         MatrixBackend::new(
             homeserver.to_string(),
             "test-token".to_string(),
-            "@charradissa:occitane.guilhem".to_string(),
+            "@charradissa-relay:occitane.guilhem".to_string(),
             "occitane.guilhem".to_string(),
         )
     }
@@ -540,7 +542,7 @@ mod tests {
 
     #[test]
     fn charradissa_component_maps_to_agent_localpart() {
-        // The bare `charradissa` localpart is the sender; the agent is `charradissa-agent`.
+        // The bare `charradissa` localpart is the independent component agent; the appservice sender is `charradissa-relay`.
         assert_eq!(agent_localpart_for_component("charradissa"), "charradissa-agent");
         assert_eq!(agent_localpart_for_component("amassada"), "amassada");
         assert_eq!(agent_localpart_for_component("gardian"), "gardian");
@@ -548,7 +550,7 @@ mod tests {
 
     /// Path of the sender's m.direct account_data endpoint, used by the DM tests.
     const M_DIRECT_PATH: &str =
-        "/_matrix/client/v3/user/%40charradissa%3Aoccitane.guilhem/account_data/m.direct";
+        "/_matrix/client/v3/user/%40charradissa-relay%3Aoccitane.guilhem/account_data/m.direct";
 
     /// Charradissa #22: with no recorded DMs, a room is created for each of the
     /// eight component agents. The `.expect(8)` on the createRoom mock is verified
