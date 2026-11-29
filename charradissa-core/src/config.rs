@@ -119,9 +119,25 @@ fn default_true() -> bool { true }
 /// project_id = "my-project"
 /// endpoint = "http://amassada:7700/sessions/{session_id}/message"
 /// ```
+/// Resolve the default-agent relay URL (Charradissa#63). `configured` is `[agents] default`,
+/// `env` is `GUILHEM_URL`. A configured value wins even when blank (blank means "relay off");
+/// otherwise a non-blank env value is used; otherwise there is no default and messages in
+/// rooms with no route are ignored. A blank string is never returned as a URL.
+pub fn resolve_default_agent_url(configured: Option<&str>, env: Option<&str>) -> Option<String> {
+    let non_blank = |s: &str| {
+        let t = s.trim();
+        (!t.is_empty()).then(|| t.to_string())
+    };
+    match configured {
+        Some(c) => non_blank(c),
+        None => env.and_then(non_blank),
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct AgentsConfig {
-    /// Fallback agent URL.  If absent, GUILHEM_URL env var is used.
+    /// Fallback agent URL for rooms with no route. If absent, `GUILHEM_URL` is used; a blank
+    /// value switches the default relay off. See [`resolve_default_agent_url`].
     pub default: Option<String>,
     /// room_id → agent URL overrides.
     #[serde(default)]

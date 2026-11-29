@@ -85,10 +85,16 @@ async fn main() -> anyhow::Result<()> {
 
     let appservice_port = charradissa_core::config::listen_port();
 
-    // Default agent URL: prefer [agents].default in config, fall back to GUILHEM_URL env var.
-    let default_agent_url = config.agents.default.clone()
-        .or_else(|| std::env::var("GUILHEM_URL").ok())
-        .unwrap_or_else(|| "http://guilhem.agents.svc.cluster.local:8080".into());
+    // Default agent URL: [agents].default, else GUILHEM_URL. A blank [agents].default, or neither
+    // being set, means no default relay: messages in rooms with no route are ignored.
+    let default_agent_url = charradissa_core::config::resolve_default_agent_url(
+        config.agents.default.as_deref(),
+        std::env::var("GUILHEM_URL").ok().as_deref(),
+    );
+    match &default_agent_url {
+        Some(url) => tracing::info!("default agent relay: {}", url),
+        None => tracing::info!("default agent relay disabled (no [agents] default / GUILHEM_URL)"),
+    }
 
     // Startup: ensure the appservice is registered with Synapse and set display name.
     if let Err(e) = backend.ensure_registered().await {
