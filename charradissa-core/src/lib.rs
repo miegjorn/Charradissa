@@ -8,6 +8,7 @@ pub mod dm_registry;
 pub mod backend;
 pub mod task;
 pub mod farga;
+pub mod farga_auth;
 pub mod graph_context;
 pub mod tool_loop;
 pub mod approval;

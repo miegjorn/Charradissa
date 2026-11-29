@@ -21,3 +21,4 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 toml.workspace = true
+wiremock = "0.6"

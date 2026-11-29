@@ -93,7 +93,7 @@ impl HttpFargaWriter {
 impl FargaWriter for HttpFargaWriter {
     async fn write_signals(&self, project: &ProjectId, signals: Vec<Signal>) -> Result<()> {
         let url = format!("{}/signals", self.base_url);
-        self.client.post(&url)
+        crate::farga_auth::authorize(self.client.post(&url))
             .json(&serde_json::json!({ "project": project.as_str(), "signals": signals }))
             .send().await
             .map_err(|e| crate::error::CharradissaError::Backend(e.to_string()))?
@@ -105,7 +105,7 @@ impl FargaWriter for HttpFargaWriter {
     async fn recent_signals(&self, project: &ProjectId, since: Duration) -> Result<Vec<Signal>> {
         let url = format!("{}/signals/recent?project={}&since={}h",
             self.base_url, project.as_str(), since.num_hours());
-        let resp = self.client.get(&url).send().await
+        let resp = crate::farga_auth::authorize(self.client.get(&url)).send().await
             .map_err(|e| crate::error::CharradissaError::Backend(e.to_string()))?;
         resp.json().await
             .map_err(|e| crate::error::CharradissaError::Backend(e.to_string()))
@@ -113,8 +113,8 @@ impl FargaWriter for HttpFargaWriter {
 
     async fn submit_governance_decision(&self, decision: GovernanceDecision) -> Result<()> {
         let url = format!("{}/governance/decisions", self.base_url);
-        self.client
-            .post(&url)
+        crate::farga_auth::authorize(self.client
+            .post(&url))
             .json(&serde_json::json!({
                 "node_id": decision.node_id,
                 "outcome": decision.outcome.as_status_str(),
@@ -130,7 +130,7 @@ impl FargaWriter for HttpFargaWriter {
 
     async fn get_assessment(&self, node_id: &str) -> Result<Option<AssessmentResult>> {
         let url = format!("{}/governance/assessments/{}", self.base_url, node_id);
-        let resp = self.client.get(&url).send().await
+        let resp = crate::farga_auth::authorize(self.client.get(&url)).send().await
             .map_err(|e| crate::error::CharradissaError::Backend(e.to_string()))?;
         if resp.status().as_u16() == 404 { return Ok(None); }
         resp.error_for_status_ref()
@@ -146,8 +146,8 @@ impl FargaWriter for HttpFargaWriter {
 
     async fn submit_mission_contribution(&self, contribution: MissionContribution) -> Result<String> {
         let url = format!("{}/contributions/mission", self.base_url);
-        let resp = self.client
-            .post(&url)
+        let resp = crate::farga_auth::authorize(self.client
+            .post(&url))
             .json(&contribution)
             .send()
             .await

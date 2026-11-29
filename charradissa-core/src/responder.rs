@@ -318,9 +318,7 @@ impl Responder {
                 "project": project,
                 "signals": [{"project": project, "content": content, "source": "guilhem"}]
             });
-            return match self
-                .client
-                .post(format!("{}/signals", self.farga_url))
+            return match crate::farga_auth::authorize(self.client.post(format!("{}/signals", self.farga_url)))
                 .json(&body)
                 .send()
                 .await
@@ -428,7 +426,7 @@ impl Responder {
             other => return format!("ERROR: unknown tool '{}'", other),
         };
 
-        match self.client.get(&url).send().await {
+        match crate::farga_auth::authorize(self.client.get(&url)).send().await {
             Ok(resp) => {
                 let status = resp.status();
                 let body = resp.text().await.unwrap_or_default();

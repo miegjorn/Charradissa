@@ -70,7 +70,7 @@ impl MatrixBackend {
 
         // 1. Fetch component list from Farga.
         let components_url = format!("{}/context/components/{}", params.farga_url, project);
-        let components: Vec<String> = http.get(&components_url)
+        let components: Vec<String> = charradissa_core::farga_auth::authorize(http.get(&components_url))
             .send().await
             .map_err(|e| charradissa_core::error::CharradissaError::Backend(
                 format!("Farga component list failed: {}", e)
@@ -155,8 +155,7 @@ impl MatrixBackend {
         // 4. Write observability signal to Farga (best-effort, ignore errors).
         let room_names: Vec<&str> = map.keys().map(|r| r.as_str()).collect();
         let signal_url = format!("{}/signals", params.farga_url);
-        let _ = http.post(&signal_url)
-            .json(&serde_json::json!({
+        post_signal(&http, &signal_url, &serde_json::json!({
                 "project": project,
                 "source": "charradissa-provisioning",
                 "signals": [{
@@ -164,8 +163,7 @@ impl MatrixBackend {
                     "source": "charradissa-provisioning",
                     "content": format!("provisioned {} component rooms: {}", room_names.len(), room_names.join(", "))
                 }]
-            }))
-            .send().await;
+            })).await;
 
         Ok(map)
     }
@@ -236,8 +234,7 @@ impl MatrixBackend {
             .map(|(partner, room)| format!("{} → {}", partner, room))
             .collect();
         let signal_url = format!("{}/signals", farga_url);
-        let _ = reqwest::Client::new().post(&signal_url)
-            .json(&serde_json::json!({
+        post_signal(&reqwest::Client::new(), &signal_url, &serde_json::json!({
                 "project": "occitan",
                 "source": "charradissa-dm-provisioning",
                 "signals": [{
@@ -248,10 +245,20 @@ impl MatrixBackend {
                         result.len(), mapping.join(", ")
                     )
                 }]
-            }))
-            .send().await;
+            })).await;
 
         Ok(result)
+    }
+}
+
+/// Best-effort observability signal to Farga. A failure never fails provisioning, but it is
+/// logged with the status (never the token) so a rejected write, e.g. a 401 from a missing or
+/// wrong bearer, is visible instead of silently dropped.
+async fn post_signal(http: &reqwest::Client, url: &str, body: &serde_json::Value) {
+    match charradissa_core::farga_auth::authorize(http.post(url)).json(body).send().await {
+        Ok(resp) if resp.status().is_success() => {}
+        Ok(resp) => tracing::warn!("Farga signal write to {} failed: HTTP {}", url, resp.status()),
+        Err(e) => tracing::warn!("Farga signal write to {} failed: {}", url, e),
     }
 }
 
@@ -587,6 +594,39 @@ mod tests {
 
         assert_eq!(result.len(), 8, "expected a DM for each of the 8 component agents");
         // MockServer drop verifies the createRoom `.expect(8)`.
+    }
+
+    /// Charradissa#61: the DM-fabric Farga signal carries the bearer when
+    /// FARGA_AUTH_TOKEN is set (it is the write Farga rejected).
+    #[tokio::test]
+    async fn dm_provisioning_signal_sends_farga_bearer() {
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use wiremock::matchers::{method, path};
+
+        let mock = MockServer::start().await;
+        Mock::given(method("GET")).and(path(M_DIRECT_PATH))
+            .respond_with(ResponseTemplate::new(404)).mount(&mock).await;
+        Mock::given(method("POST")).and(path("/_matrix/client/v3/createRoom"))
+            .respond_with(ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "room_id": "!dm:occitane.guilhem" })))
+            .mount(&mock).await;
+        Mock::given(method("PUT")).and(path(M_DIRECT_PATH))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .mount(&mock).await;
+        Mock::given(method("POST")).and(path("/signals"))
+            .respond_with(ResponseTemplate::new(401)).mount(&mock).await;
+
+        std::env::set_var("FARGA_AUTH_TOKEN", "tok-dm");
+        let backend = backend_for_test(&mock.uri());
+        backend.provision_dm_rooms(&mock.uri()).await.expect("provisioning survives a rejected signal");
+        std::env::remove_var("FARGA_AUTH_TOKEN");
+
+        let reqs = mock.received_requests().await.unwrap();
+        let signal = reqs.iter().find(|r| r.url.path() == "/signals").expect("signal was posted");
+        assert_eq!(
+            signal.headers.get("authorization").map(|v| v.to_str().unwrap()),
+            Some("Bearer tok-dm")
+        );
     }
 
     /// Charradissa #22 idempotency: calling provision twice when m.direct already
