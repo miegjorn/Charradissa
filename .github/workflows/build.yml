@@ -69,23 +69,27 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ github.workflow }}
 
   update-caissa:
-
     runs-on: ubuntu-latest
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # REQUIRED (only the caller can set it): pins run one at a time and are never cancelled midway,
+    # so two merges within a minute cannot interleave their pushes (Caissa#163).
+    concurrency:
+      group: update-caissa-charradissa
+      cancel-in-progress: false
     steps:
+      # Caissa goes into ./caissa so its pin-image action is used from that checkout (no cross-repo
+      # action access setting needed); the push uses this checkout's credentials.
       - uses: actions/checkout@v4
         with:
           repository: miegjorn/Caissa
           token: ${{ secrets.MIEGJORN_CI_TOKEN }}
           ref: main
-      - uses: mikefarah/yq@v4
-      - name: Bump image tag
-        run: |
-          export TAG="sha-${GITHUB_SHA:0:7}"
-          yq -i '.charradissa.imageTag = env(TAG)' deploy/charts/occitan/values.yaml
-          git config user.email "ci@miegjorn.dev"
-          git config user.name "Occitan CI"
-          git add deploy/charts/occitan/values.yaml
-          git diff --staged --quiet && echo "no-op" || \
-            git commit -m "chore(charradissa): deploy sha-${GITHUB_SHA:0:7}" && git push
+          path: caissa
+      - uses: ./caissa/.github/actions/pin-image
+        with:
+          working-directory: caissa
+          values-file: deploy/charts/occitan/values.yaml
+          values-path: charradissa.imageTag
+          commit-scope: charradissa
+          # service-repo, sha and github-token default to this repo, this commit and github.token
