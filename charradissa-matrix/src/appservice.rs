@@ -32,8 +32,9 @@ const MIGRATED_AGENT_ROOM_IDS: &[&str] = &[
 #[derive(Clone)]
 pub struct AppserviceState {
     pub hs_token: String,
-    /// Default agent URL — receives messages for rooms without an explicit route.
-    pub default_agent_url: String,
+    /// Default agent URL — receives messages for rooms without an explicit route. `None` means
+    /// the default relay is off: such messages are ignored (Charradissa#63).
+    pub default_agent_url: Option<String>,
     /// Per-room overrides: room_id → agent URL.
     pub agent_routes: HashMap<String, String>,
     pub backend: Arc<dyn ChatBackend>,
@@ -220,10 +221,14 @@ pub async fn handle_transaction(
                 continue;
             }
 
-            let agent_url = state.agent_routes
+            let Some(agent_url) = state.agent_routes
                 .get(ev.room_id.as_str())
                 .cloned()
-                .unwrap_or_else(|| state.default_agent_url.clone());
+                .or_else(|| state.default_agent_url.clone())
+            else {
+                tracing::debug!("no route and no default agent for room {}; ignoring", ev.room_id);
+                continue;
+            };
             // Every agent (including Guilhem) sends as its own virtual user identity.
             // sender_from_agent_url extracts the localpart from the agent's k8s service URL.
             let component_sender = sender_from_agent_url(&agent_url);
@@ -465,6 +470,114 @@ pub fn parse_matrix_event(event: &Value) -> Option<ChatEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── default-agent relay switch (Charradissa#63) ──────────────────────────
+
+    const TEST_ROOM: &str = "!plain:occitane.guilhem";
+
+    fn relay_state(
+        homeserver: &str,
+        default_agent_url: Option<String>,
+        agent_routes: HashMap<String, String>,
+        project_routes: HashMap<String, ProjectAgentConfig>,
+    ) -> AppserviceState {
+        let backend = crate::backend::MatrixBackend::new(
+            homeserver.to_string(),
+            "t".into(),
+            "@charradissa-relay:occitane.guilhem".into(),
+            "occitane.guilhem".into(),
+        );
+        AppserviceState {
+            hs_token: "hs".into(),
+            default_agent_url,
+            agent_routes,
+            backend: Arc::new(backend),
+            self_user_id: "@charradissa-relay:occitane.guilhem".into(),
+            component_agents: HashMap::new(),
+            project_routes,
+            kroki_url: None,
+        }
+    }
+
+    /// POST one plain message from a human into `room` through the real handler.
+    async fn send_message_event(state: AppserviceState, room: &str) {
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", "Bearer hs".parse().unwrap());
+        let body = serde_json::json!({ "events": [{
+            "type": "m.room.message", "event_id": "$e1", "room_id": room,
+            "sender": "@tester:occitane.guilhem",
+            "content": { "msgtype": "m.text", "body": "hello" }
+        }]});
+        let (status, _) = handle_transaction(
+            State(state), headers, Query(HashMap::new()), Path("t1".into()), Json(body),
+        ).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    async fn matrix_mock() -> wiremock::MockServer {
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use wiremock::matchers::any;
+        let mock = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "chunk": [] })))
+            .mount(&mock).await;
+        mock
+    }
+
+    /// True once the mock has seen a request, polling for up to ~3s.
+    async fn saw_request(mock: &wiremock::MockServer) -> bool {
+        for _ in 0..30 {
+            if !mock.received_requests().await.unwrap().is_empty() { return true; }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn no_default_and_no_route_sends_nothing_to_matrix() {
+        let mock = matrix_mock().await;
+        let state = relay_state(&mock.uri(), None, HashMap::new(), HashMap::new());
+        send_message_event(state, TEST_ROOM).await;
+        // Give any (wrongly) spawned relay task time to hit the homeserver.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let reqs = mock.received_requests().await.unwrap();
+        assert!(reqs.is_empty(), "no history fetch, reply or 'unreachable' post expected, got {} requests", reqs.len());
+    }
+
+    #[tokio::test]
+    async fn explicit_agent_route_still_relays_without_a_default() {
+        let mock = matrix_mock().await;
+        let routes = HashMap::from([(TEST_ROOM.to_string(), "http://127.0.0.1:1".to_string())]);
+        let state = relay_state(&mock.uri(), None, routes, HashMap::new());
+        send_message_event(state, TEST_ROOM).await;
+        assert!(saw_request(&mock).await, "a routed room must reach the relay branch (history fetch)");
+    }
+
+    #[tokio::test]
+    async fn project_route_still_works_without_a_default() {
+        let mock = matrix_mock().await;
+        let project = make_project_cfg("alpha", &[TEST_ROOM], "http://127.0.0.1:1/sessions/{room_id}/message");
+        let state = relay_state(&mock.uri(), None, HashMap::new(), project);
+        send_message_event(state, TEST_ROOM).await;
+        assert!(saw_request(&mock).await, "a project room must reach the project branch (history fetch)");
+    }
+
+    #[tokio::test]
+    async fn default_url_still_relays_unrouted_rooms() {
+        let mock = matrix_mock().await;
+        let state = relay_state(&mock.uri(), Some("http://127.0.0.1:1".into()), HashMap::new(), HashMap::new());
+        send_message_event(state, TEST_ROOM).await;
+        assert!(saw_request(&mock).await, "a configured default must still relay");
+    }
+
+    #[tokio::test]
+    async fn migrated_rooms_stay_skipped_even_with_a_default() {
+        let mock = matrix_mock().await;
+        let state = relay_state(&mock.uri(), Some("http://127.0.0.1:1".into()), HashMap::new(), HashMap::new());
+        send_message_event(state, MIGRATED_AGENT_ROOM_IDS[0]).await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
 
     fn raw_event(ty: &str, content: serde_json::Value) -> Value {
         serde_json::json!({

@@ -347,7 +347,7 @@ All fields have documented defaults; the only required fields are `org.name`, `o
 ```toml
 # Per-room agent routing (optional).
 [agents]
-default = "http://guilhem.agents.svc.cluster.local:8080"   # fallback for unmatched rooms
+default = "http://guilhem.agents.svc.cluster.local:8080"   # fallback for unmatched rooms; "" turns the default relay off
 
 # Component-agent routes: room_id → agent URL. The agent at that URL receives
 # the standard { room_id, sender, content, history } body on POST /matrix/reply.
@@ -404,7 +404,7 @@ The whole `[provisioning]` table is optional; omitting it uses the defaults abov
 | `JIRA_API_TOKEN` | — | Jira API token for `JiraTaskManager` auth |
 | `JIRA_EMAIL` | — | Atlassian account email for Jira Basic auth |
 | `FARGA_URL` | `http://farga:7500` | Base URL of the Farga HTTP API for signal writes |
-| `GUILHEM_URL` | `http://guilhem.agents.svc.cluster.local:8080` | Base URL of the Guilhem pod's `/matrix/reply` endpoint |
+| `GUILHEM_URL` | — | Fallback for `[agents] default` when that key is absent: base URL of an agent's `/matrix/reply` endpoint. There is no built-in default: with neither set (or `[agents] default = ""`), messages in rooms with no route are ignored (no relay, no reply, no "unreachable" post) |
 | `ANTHROPIC_API_KEY` | — | API key for the Anthropic Claude API; required by any agent tier that makes LLM calls directly (concierge convergence sweep, Responder-backed component agents) |
 | `AMASSADA_URL` | `http://amassada:7700` | Base URL of the Amassada service; used as the default origin for project-agent endpoints when no explicit `endpoint` is set in `[[agents.project]]` |
 | `CHARRADISSA_DM_REGISTRY` | `charradissa-dm-registry.json` | Path to the DM room registry JSON read by the `matrix_get_dm` MCP tool (see [Matrix MCP Tool Server](#matrix-mcp-tool-server)). Provisioned by Charradissa#22; a missing file degrades to an empty registry |
@@ -488,7 +488,7 @@ Every inbound Matrix event is dispatched through one of three paths, checked in 
    ```
    Component agents run as separate pods (e.g. `@gardian`, `@farga`) and handle their own persona logic.
 
-3. **Default path → Guilhem** — all other rooms fall through to the default agent URL (`GUILHEM_URL`):
+3. **Default path** — when a default agent is configured (`[agents] default`, else `GUILHEM_URL`; a blank `default` disables it), all other rooms fall through to it. With no default, such messages are ignored:
    ```
    POST http://guilhem.agents.svc.cluster.local:8080/matrix/reply
    Body: { "room_id": "...", "sender": "...", "content": "...", "history": [...] }
@@ -629,8 +629,8 @@ See `Caissa/docs/install.md` (step 3e) for the full stack.
 
 > **Architecture**: Charradissa is the Matrix transport layer only. When a message arrives,
 > `handle_transaction` fetches room history and forwards the event to Guilhem's
-> `POST /matrix/reply` endpoint (`GUILHEM_URL` env, defaults to
-> `http://guilhem.agents.svc.cluster.local:8080`). Guilhem runs `claude --print` with his
+> `POST /matrix/reply` endpoint (`[agents] default`, else the `GUILHEM_URL` env;
+> no built-in default, and a blank value turns the relay off). Guilhem runs `claude --print` with his
 > full persona, Farga MCP, and `Bash` (giving access to `gh`, `glab`, `git`), then returns
 > the reply text. Charradissa posts it back to Matrix. `responder.rs` is retained for
 > reference and its tests, but is no longer in the production reply path.
