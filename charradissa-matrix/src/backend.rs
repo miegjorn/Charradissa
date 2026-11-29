@@ -70,7 +70,7 @@ impl MatrixBackend {
 
         // 1. Fetch component list from Farga.
         let components_url = format!("{}/context/components/{}", params.farga_url, project);
-        let components: Vec<String> = http.get(&components_url)
+        let components: Vec<String> = charradissa_core::farga_auth::authorize(http.get(&components_url))
             .send().await
             .map_err(|e| charradissa_core::error::CharradissaError::Backend(
                 format!("Farga component list failed: {}", e)
@@ -155,7 +155,7 @@ impl MatrixBackend {
         // 4. Write observability signal to Farga (best-effort, ignore errors).
         let room_names: Vec<&str> = map.keys().map(|r| r.as_str()).collect();
         let signal_url = format!("{}/signals", params.farga_url);
-        let _ = http.post(&signal_url)
+        let _ = charradissa_core::farga_auth::authorize(http.post(&signal_url))
             .json(&serde_json::json!({
                 "project": project,
                 "source": "charradissa-provisioning",
@@ -236,7 +236,7 @@ impl MatrixBackend {
             .map(|(partner, room)| format!("{} → {}", partner, room))
             .collect();
         let signal_url = format!("{}/signals", farga_url);
-        let _ = reqwest::Client::new().post(&signal_url)
+        let _ = charradissa_core::farga_auth::authorize(reqwest::Client::new().post(&signal_url))
             .json(&serde_json::json!({
                 "project": "occitan",
                 "source": "charradissa-dm-provisioning",

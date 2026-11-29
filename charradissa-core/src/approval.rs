@@ -124,8 +124,8 @@ impl PersistentApprovalQueue {
             status: ApprovalStatus::Pending,
         };
         let body = serde_json::json!({ "value": record });
-        let resp = reqwest::Client::new()
-            .put(self.kv_url(id))
+        let resp = crate::farga_auth::authorize(reqwest::Client::new()
+            .put(self.kv_url(id)))
             .json(&body)
             .send()
             .await
@@ -140,7 +140,7 @@ impl PersistentApprovalQueue {
     }
 
     pub async fn get(&self, id: &str) -> Option<PendingApprovalRecord> {
-        let resp = reqwest::Client::new().get(self.kv_url(id)).send().await.ok()?;
+        let resp = crate::farga_auth::authorize(reqwest::Client::new().get(self.kv_url(id))).send().await.ok()?;
         if !resp.status().is_success() {
             return None;
         }
@@ -154,8 +154,8 @@ impl PersistentApprovalQueue {
             .ok_or_else(|| CharradissaError::Backend(format!("unknown approval id: {}", id)))?;
         record.status = status;
         let body = serde_json::json!({ "value": record });
-        let resp = reqwest::Client::new()
-            .put(self.kv_url(id))
+        let resp = crate::farga_auth::authorize(reqwest::Client::new()
+            .put(self.kv_url(id)))
             .json(&body)
             .send()
             .await
@@ -178,7 +178,7 @@ impl PersistentApprovalQueue {
     }
 
     pub async fn list_all(&self) -> Vec<PendingApprovalRecord> {
-        let resp = match reqwest::Client::new().get(self.namespace_url()).send().await {
+        let resp = match crate::farga_auth::authorize(reqwest::Client::new().get(self.namespace_url())).send().await {
             Ok(r) if r.status().is_success() => r,
             _ => return vec![],
         };
